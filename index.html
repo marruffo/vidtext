@@ -9,7 +9,7 @@ const peers=new Map(), LEASE=16000;let rank=null,settle=null,pairTimer=null;
 // Waiting notifications store only a per-room timestamp in this tab, never call content.
 const WAITING_EMAIL_DELAY_MS=20000;
 const WAITING_EMAIL_DEBOUNCE_MS=10*60*1000;
-const WAITING_EMAIL_ENDPOINT='https://formsubmit.co/ajax/dante.marruffo@gmail.com';
+const WAITING_EMAIL_ENDPOINT='https://formsubmit.co/dante.marruffo@gmail.com';
 let waitingEmailTimer=null,waitingEmailSession=false,waitingEmailAttempted=false,waitingEmailAbort=null;
 function cancelWaitingEmail(){clearTimeout(waitingEmailTimer);waitingEmailTimer=null;waitingEmailSession=false;waitingEmailAttempted=false;waitingEmailAbort?.abort();waitingEmailAbort=null;}
 function isAloneAndOnline(){return live&&rank!==null&&!other&&peers.size===0&&mq?.ws?.readyState===WebSocket.OPEN&&!mq.closed;}
@@ -30,9 +30,18 @@ async function sendWaitingEmail(){
  const sentAt=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',dateStyle:'full',timeStyle:'long'}).format(new Date(now));
  const controller=new AbortController();waitingEmailAbort=controller;
  try{
-  const response=await fetch(WAITING_EMAIL_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},signal:controller.signal,body:JSON.stringify({_subject:'Someone is waiting for you in VidText',_captcha:'false',_template:'basic',message:'Someone opened your VidText room and is waiting. Join here: '+roomLink+'\nSent '+sentAt+' (Pacific).'})});
-  const result=await response.json();
-  if(!response.ok||!(result.success===true||result.success==='true'))throw Error(result.message||'Email service did not accept the notification.');
+  // Match SignMe: regular endpoint, multipart fields, and browser-generated headers.
+  // The app-wide no-referrer policy otherwise makes FormSubmit reject this as a local HTML file.
+  const body=new FormData();
+  Object.entries({_subject:'Someone is waiting for you in VidText',_captcha:'false',_honey:'',name:'VidText waiting notification',message:'Someone opened your VidText room and is waiting. Join here: '+roomLink+'\nSent '+sentAt+' (Pacific).'}).forEach(([key,value])=>body.append(key,value));
+  const response=await fetch(WAITING_EMAIL_ENDPOINT,{method:'POST',body,signal:controller.signal,referrerPolicy:'origin'});
+  const responseBody=await response.text();
+  const diagnosticBody=responseBody.replace(/<meta[^>]*name=["']csrf-token["'][^>]*>/gi,'<!-- CSRF token redacted -->');
+  const result={status:response.status,contentType:response.headers.get('content-type'),body:diagnosticBody,attemptedAt:new Date(now).toISOString(),receivedAt:new Date().toISOString(),room:roomLink};
+  window.vidtextWaitingEmailResult=result;console.info('VidText waiting email response',result);
+  const receipt=new DOMParser().parseFromString(responseBody,'text/html');
+  const accepted=response.ok&&receipt.querySelector('h1')?.textContent.trim()==='Thanks!'&&receipt.body.textContent.includes('The form was submitted successfully.');
+  if(!accepted)throw Error(receipt.querySelector('h1')?.textContent.trim()||'Email service did not accept the notification.');
   console.info('VidText waiting email sent',{room:roomLink,sentAt,acceptedAt:new Date().toISOString(),result});
   if(waitingEmailAbort===controller&&isAloneAndOnline())$('waitingEmailStatus').textContent='Waiting notification email sent.';
  }catch(e){if(e.name!=='AbortError'){console.warn('VidText waiting email failed',e);if(waitingEmailAbort===controller&&isAloneAndOnline())$('waitingEmailStatus').textContent='Waiting notification email could not be sent.';}}
