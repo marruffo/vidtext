@@ -13,6 +13,15 @@
 .call:not(.solo) .pip video{object-fit:contain;background:#000}
 @media(min-width:700px){.call:not(.solo) .pip{width:96px;height:96px}}
 @media(max-height:520px){.call{min-height:0}.stage{min-height:90px}.callfoot{display:none}.chat-panel{flex-basis:22dvh}}
+
+/* Keep the call's video frame anchored to the visible viewport while typing. */
+html:has(#call:not([hidden])),body:has(#call:not([hidden])){overflow:hidden;overscroll-behavior:none}
+.call.keyboard-anchor{top:var(--typing-top);bottom:auto;height:var(--typing-height);min-height:0}
+.call.keyboard-anchor .stage{flex:0 0 var(--typing-stage);height:var(--typing-stage);min-height:0}
+.call.keyboard-open .chat-panel{min-height:0;flex:1 1 0;overflow:hidden}
+.call.keyboard-open .composer{flex:none;padding-block:4px max(4px,env(safe-area-inset-bottom))}
+.call.keyboard-open .composer input,.call.keyboard-open .composer button{min-height:44px;padding-block:6px}
+.call.keyboard-open .controls,.call.keyboard-open .callfoot{display:none}
 </style></head><body><main id="home" class="home"><div class="brand">Vid<b>Text</b></div><span class="tag">Just the two of you</span><h1>See their smile.<br>Read every word.</h1><p class="sub">A face-to-face call, with big, clear text below the video.</p><form id="startForm"><label for="name">Your name</label><input id="name" maxlength="36" autocomplete="given-name" placeholder="What should we call you?" required><button id="start" class="neutral wide" type="submit">Start a new call</button></form><p id="homeNote" class="notice" role="status" aria-live="polite"></p><details><summary>Camera help &amp; test preview</summary><p>Allow camera and microphone when your browser asks. Open this page in Safari on iPhone. For a camera-free test, both people can turn on the preview below. It uses a clearly labeled moving picture, not a real camera.</p><label class="testlabel"><input id="demo" type="checkbox"> Use camera-free test preview</label></details><p class="privacy">No accounts, ads, recordings, or saved chats. After 20 seconds alone, this app emails the room link and time to the owner via FormSubmit. Only a notification timestamp is kept in this tab for a 10-minute debounce; call content is never stored. Video travels peer-to-peer. Text and call setup use best-effort public infrastructure and are not end-to-end encrypted. Anyone with the link can enter this reusable room; only two people can be in the call at a time. Public services may log connection data. Not for sensitive conversations.</p><footer>VidText · One call. Two people.</footer></main><section id="call" class="call solo" hidden aria-label="Video call"><div class="stage"><video id="remote" autoplay playsinline></video><div id="remotePaused" class="camera-pause" role="status" hidden><div><div class="pause-mark" aria-hidden="true">Ⅱ</div><strong>Camera paused</strong><p>They may still be able to hear you.</p></div></div><div id="remoteMuted" class="mute-badge remote-mute" role="status" aria-label="Their microphone is muted" title="Their microphone is muted" hidden></div><div class="shade"></div><div class="top"><div class="brand">Vid<b>Text</b></div><button id="inviteButton">Invite / share link</button></div><div id="status" class="status" role="status" aria-live="polite">Getting ready…</div><div class="pip"><video id="local" autoplay muted playsinline></video><div id="localPaused" class="camera-pause self-pause" role="status" hidden><strong>Camera<br>paused</strong></div><div id="localMuted" class="mute-badge local-mute" role="status" aria-label="Your microphone is muted" title="Your microphone is muted"></div><span id="selfLabel">You</span></div><div id="waiting" class="waiting"><h2>A little closer,<br>wherever you are.</h2><p>Invite one person to begin.</p><div id="waitingEmailStatus" role="status" aria-live="polite" style="font-size:16px"></div></div></div><section class="chat-panel" aria-label="Call chat"><div id="messages" class="messages" role="log" aria-live="polite" tabindex="0" aria-label="Text messages. Scroll to review this call"></div><button id="latestMessages" class="latest-messages" type="button" hidden>Latest ↓</button></section><form id="composer" class="composer"><input id="message" aria-label="Text something" placeholder="Text something" maxlength="240" autocomplete="off" disabled><button id="send" disabled>Send</button></form><div class="controls"><button id="mic" class="off" type="button" aria-pressed="true" aria-label="Unmute microphone" title="Unmute microphone"></button><button id="camera" type="button" aria-pressed="false" aria-label="Turn camera off" title="Turn camera off"></button><button id="flipCamera" type="button" aria-label="Switch camera" title="Switch camera" hidden></button><button id="end" class="end" type="button" aria-label="End call" title="End call"></button><button id="hideChrome" type="button" aria-label="Hide controls" title="Hide controls"></button></div><button id="showChrome" class="chrome-toggle" type="button" aria-label="Show controls" title="Show controls"></button><div id="micHint" class="callfoot" role="status" aria-live="polite">Mic is muted — tap Unmute to speak.</div><div id="callFoot" class="callfoot">VidText · No call content recorded or saved</div><div id="invite" class="sheet" hidden><article><h2>Invite one person</h2><p>Copy this link and text it to the person you want to see.</p><input id="shareLink" aria-label="Call invitation link" readonly><button id="copy" class="neutral wide">Copy link</button><p id="copyNote" class="notice" role="status"></p><button id="closeInvite" class="ghost wide">Back to call</button></article></div></section><section id="result" class="home result" hidden><div class="brand">Vid<b>Text</b></div><div class="symbol" aria-hidden="true">♡</div><h1 id="resultTitle"></h1><p id="resultText"></p><button id="again" class="neutral wide">Back to start</button><footer>VidText · Just the two of you</footer></section><script>'use strict';
 const $=id=>document.getElementById(id), enc=new TextEncoder(),dec=new TextDecoder();
 const rand=(n=16)=>Array.from(crypto.getRandomValues(new Uint8Array(n)),b=>b.toString(16).padStart(2,'0')).join('');
@@ -188,4 +197,42 @@ navigator.mediaDevices?.addEventListener?.('devicechange',refreshCameras);
 
 // The same local video fills an empty room and becomes the round bubble when paired.
 function syncRoomView(){const alone=!other;$('call').classList.toggle('solo',alone);$('waiting').querySelector('h2').textContent=alone?'Waiting for your person':'Connecting…';$('waiting').querySelector('p').textContent=alone?'Invite one person to begin.':'Your person is getting ready.';if(alone){$('waiting').hidden=false;clearTimeout(chromeTimer);}requestAnimationFrame(placePip);}
+
+// Snapshot the video before Safari pans or resizes the visual viewport for the keyboard.
+(()=>{
+ const call=document.getElementById('call'),videoStage=call.querySelector('.stage');
+ const input=document.getElementById('message'),vv=window.visualViewport;
+ if(!vv)return;
+ let anchor=null,frame=0,release=0;
+ function clear(){
+  cancelAnimationFrame(frame);frame=0;clearTimeout(release);release=0;anchor=null;
+  call.classList.remove('keyboard-anchor','keyboard-open');
+  for(const key of ['top','height','stage'])call.style.removeProperty('--typing-'+key);
+ }
+ function update(){
+  if(!anchor)return;
+  if(call.hidden||Math.abs(vv.scale-anchor.scale)>.05){clear();return;}
+  const keyboard=anchor.viewportHeight-vv.height>80||Math.abs(vv.offsetTop-anchor.top)>40;
+  if(document.activeElement!==input&&!keyboard){clear();return;}
+  call.style.setProperty('--typing-top',(anchor.callTop+vv.offsetTop-anchor.top)+'px');
+  call.style.setProperty('--typing-height',(keyboard?vv.height:anchor.callHeight)+'px');
+  call.classList.toggle('keyboard-open',keyboard);
+ }
+ function schedule(){if(!anchor||frame)return;frame=requestAnimationFrame(()=>{frame=0;update();});}
+ input.addEventListener('focus',()=>{
+  clearTimeout(release);release=0;
+  if(!anchor){
+   const rect=call.getBoundingClientRect();
+   anchor={viewportHeight:vv.height,top:vv.offsetTop,scale:vv.scale,callTop:rect.top,callHeight:rect.height};
+   call.style.setProperty('--typing-stage',videoStage.getBoundingClientRect().height+'px');
+   update();call.classList.add('keyboard-anchor');
+  }
+ });
+ input.addEventListener('blur',()=>{schedule();release=setTimeout(clear,800);});
+ vv.addEventListener('resize',schedule,{passive:true});
+ vv.addEventListener('scroll',schedule,{passive:true});
+ window.addEventListener('resize',schedule,{passive:true});
+ window.addEventListener('orientationchange',clear);
+ new MutationObserver(()=>{if(call.hidden)clear();}).observe(call,{attributes:true,attributeFilter:['hidden']});
+})();
 </script></body></html>
